@@ -177,6 +177,22 @@ _ANIMATION_SPEEDS = {
 }
 
 
+def _serial_matches(a, b):
+    """Compare USB serial numbers reported by different backends.
+
+    Some devices (e.g. the Kraken 2023 Elite) have serial numbers that are not
+    plain text.  hidapi returns a truncated version of them, while PyUSB returns
+    the full string, so a plain comparison fails for the same physical device.
+    Treat the serials as matching if one is a prefix of the other.
+    """
+
+    a = (a or "").rstrip("\0")
+    b = (b or "").rstrip("\0")
+    if not a or not b:
+        return a == b
+    return a.startswith(b) or b.startswith(a)
+
+
 class KrakenX3(UsbHidDriver):
     """Fourth-generation Kraken X liquid cooler."""
 
@@ -645,7 +661,7 @@ class KrakenZ3(KrakenX3):
                 (
                     handle
                     for handle in PyUsbDevice.enumerate(self.vendor_id, self.product_id)
-                    if handle.serial_number == self.device.serial_number
+                    if _serial_matches(handle.serial_number, self.device.serial_number)
                 ),
                 None,
             )

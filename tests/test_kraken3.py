@@ -6,7 +6,7 @@ import os
 from _testutils import MockHidapiDevice, MockPyusbDevice, Report
 
 from liquidctl.driver.hwmon import HwmonDevice
-from liquidctl.driver.kraken3 import KrakenX3, KrakenZ3
+from liquidctl.driver.kraken3 import KrakenX3, KrakenZ3, _serial_matches
 from liquidctl.driver.kraken3 import (
     _COLOR_CHANNELS_KRAKENX,
     _SPEED_CHANNELS_KRAKENX,
@@ -558,3 +558,14 @@ def test_krakenz3_screen_not_totally_broken_part2(mock_krakenz3):
     mock_krakenz3.set_screen(
         "lcd", "gif", os.path.join(os.path.dirname(os.path.abspath(__file__)), "rgb.gif")
     )
+
+
+def test_serial_matches_accepts_truncated_serials():
+    """hidapi may return a truncated serial number, PyUSB the full one."""
+    assert _serial_matches("u5\x91\x82", "u5\x91\x82\x0e\x08\x1b\x05\x00\x00\x00\x00")
+    assert _serial_matches("u5\x91\x82\x0e\x08\x1b\x05\x00\x00\x00\x00", "u5\x91\x82")
+    assert _serial_matches("ABC123", "ABC123")
+    assert _serial_matches(None, None)
+    assert not _serial_matches("ABC123", "ABC124")
+    assert not _serial_matches("ABC123", None)
+    assert not _serial_matches("", "ABC123")
