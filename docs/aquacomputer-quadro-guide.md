@@ -74,6 +74,8 @@ Up to 16 points can be given; they are resampled to the 16 points the device
 stores.  Without `--temperature-sensor`, the sensor already configured for the
 channel is kept.
 
+_New in git: speed profiles (curve mode)._<br>
+
 ## Interaction with Linux hwmon drivers
 [Linux hwmon]: #interaction-with-linux-hwmon-drivers
 

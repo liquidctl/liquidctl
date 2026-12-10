@@ -461,7 +461,7 @@ class Aquacomputer(UsbHidDriver):
         if len(profile) == points:
             return profile
         if len(profile) == 1:
-            (t, d) = profile[0]
+            t, d = profile[0]
             return [(t, d)] * points
 
         lo, hi = temps[0], temps[-1]
