@@ -1,4 +1,5 @@
 import pytest
+from crcmod.predefined import mkCrcFun
 from _testutils import MockHidapiDevice, Report
 
 from liquidctl.driver.hwmon import HwmonDevice
@@ -988,6 +989,41 @@ def test_quadro_set_fixed_speeds_hwmon(mockQuadroDevice, has_support, tmp_path):
         assert fan_report.data[0x8A:0x8D] == [0, 19, 136]  # 0, <5000>
 
 
-def test_quadro_speed_profiles_not_supported(mockQuadroDevice):
-    with pytest.raises(NotSupportedByDriver):
-        mockQuadroDevice.set_speed_profile("fan", None)
+def _quadro_fan_block(report, base):
+    # sent reports don't include the report ID, so device offsets shift by one
+    return report.data[base - 1 : base - 1 + 0x55]
+
+
+def test_quadro_set_speed_profile_writes_curve(mockQuadroDevice):
+    profile = [(25, 20), (40, 100)]
+    mockQuadroDevice.set_speed_profile("fan2", profile, temperature_sensor=1)
+
+    ctrl_report, secondary = mockQuadroDevice.device.sent
+    assert ctrl_report.number == 3
+    assert secondary.number == 2
+    assert secondary.data == [0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x34, 0xC6]
+
+    block = _quadro_fan_block(ctrl_report, 0x8B)
+    be16 = lambda off: (block[off] << 8) | block[off + 1]
+    assert block[0] == 2  # curve mode
+    assert be16(0x03) == 0  # sensor 1
+    temps = [be16(0x15 + i * 2) for i in range(16)]
+    duties = [be16(0x35 + i * 2) for i in range(16)]
+    assert temps[0] == 2500 and temps[-1] == 4000
+    assert duties[0] == 2000 and duties[-1] == 10000
+    assert temps == sorted(temps) and duties == sorted(duties)
+
+    # checksum must be valid
+    full = [3] + ctrl_report.data
+    crc = mkCrcFun("crc-16-usb")(bytes(full[1:-2]))
+    assert full[-2:] == [crc >> 8, crc & 0xFF]
+
+
+def test_quadro_set_speed_profile_rejects_bad_input(mockQuadroDevice):
+    with pytest.raises(ValueError):
+        mockQuadroDevice.set_speed_profile("fan1", [(20, 0)] * 2, temperature_sensor=1)
+    with pytest.raises(ValueError):
+        mockQuadroDevice.set_speed_profile("fan1", [(20, 0), (30, 50)], temperature_sensor=5)
+    with pytest.raises(ValueError):
+        mockQuadroDevice.set_speed_profile("fan9", [(20, 0), (30, 50)], temperature_sensor=1)
+    assert mockQuadroDevice.device.sent == []

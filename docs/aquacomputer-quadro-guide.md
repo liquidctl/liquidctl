@@ -60,6 +60,22 @@ Currently, four optionally connected fans can be set to a fixed duty cycle, rang
 
 Valid channel values on the Quadro are `fan1` through `fan4`.
 
+Each channel can also be switched to the device's internal curve controller.
+The curve is stored in and evaluated by the Quadro itself, so it only needs to
+be written once and keeps working without liquidctl or aquasuite running.
+
+```
+# liquidctl set fan2 speed 25 20  30 40  40 100 --temperature-sensor 1
+                ^^^^       ^^^^^^^^^^^^^^^^^^^^                      ^
+               channel   (temperature, duty) pairs          physical sensor 1-4
+```
+
+Up to 16 points can be given; they are resampled to the 16 points the device
+stores.  Without `--temperature-sensor`, the sensor already configured for the
+channel is kept.
+
+_New in git: speed profiles (curve mode)._<br>
+
 ## Interaction with Linux hwmon drivers
 [Linux hwmon]: #interaction-with-linux-hwmon-drivers
 

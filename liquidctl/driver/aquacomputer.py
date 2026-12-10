@@ -79,6 +79,20 @@ _AQC_CTRL_REPORT_ID = 0x03
 _AQC_FAN_TYPE_OFFSET = 0x00
 _AQC_FAN_PERCENT_OFFSET = 0x01
 
+# Fan controller block layout (Quadro), reverse engineered from aquasuite USB captures
+_AQC_FAN_MODE_MANUAL = 0
+_AQC_FAN_MODE_TARGET_TEMP = 1
+_AQC_FAN_MODE_CURVE = 2
+_AQC_FAN_TEMP_SELECT_OFFSET = 0x03
+_AQC_FAN_TEMP_SELECT_NONE = 0xFFFF
+_AQC_FAN_CURVE_TEMP_OFFSET = 0x15
+_AQC_FAN_CURVE_DUTY_OFFSET = 0x35
+_AQC_FAN_CURVE_POINTS = 16
+
+# The official software sends this output report (not a feature report) after
+# every change to the ctrl report; captured as SET_REPORT wValue 0x0202
+_AQC_SECONDARY_CTRL_REPORT = [0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x34, 0xC6]
+
 
 def put_unaligned_be16(value, data, offset):
     value_be = bytearray(value.to_bytes(2, "big"))
@@ -416,16 +430,106 @@ class Aquacomputer(UsbHidDriver):
 
         return self._get_status_directly()
 
-    def set_speed_profile(self, channel, profile, **kwargs):
-        if (
+    def set_speed_profile(self, channel, profile, temperature_sensor=None, **kwargs):
+        """Store a temperature curve in the device and switch the channel to curve mode.
+
+        The curve is evaluated by the device itself, so it only needs to be
+        written once.  `profile` is a list of (temperature, duty) pairs with
+        up to 16 points; it is resampled to the 16 points the device expects.
+        `temperature_sensor` is the 1-based physical sensor (1-4) the curve
+        follows; if omitted, the sensor already configured is kept.
+        """
+        if self._device_info["type"] == self._DEVICE_QUADRO:
+            return self._set_speed_profile_directly(channel, profile, temperature_sensor)
+        elif (
             self._device_info["type"] == self._DEVICE_D5NEXT
             or self._device_info["type"] == self._DEVICE_OCTO
-            or self._device_info["type"] == self._DEVICE_QUADRO
         ):
             # Not yet reverse engineered / implemented
             raise NotSupportedByDriver()
         elif self._device_info["type"] in [self._DEVICE_FARBWERK360, self._DEVICE_FARBWERK]:
             raise NotSupportedByDevice()
+
+    @staticmethod
+    def _resample_profile(profile, points=_AQC_FAN_CURVE_POINTS):
+        profile = sorted((float(t), clamp(float(d), 0, 100)) for t, d in profile)
+        if not 1 <= len(profile) <= points:
+            raise ValueError(f"profile must have between 1 and {points} points")
+        temps = [t for t, _ in profile]
+        if len(set(temps)) != len(temps):
+            raise ValueError("profile temperatures must be unique")
+        if len(profile) == points:
+            return profile
+        if len(profile) == 1:
+            t, d = profile[0]
+            return [(t, d)] * points
+
+        lo, hi = temps[0], temps[-1]
+        result = []
+        for i in range(points):
+            t = lo + (hi - lo) * i / (points - 1)
+            for (t0, d0), (t1, d1) in zip(profile, profile[1:]):
+                if t0 <= t <= t1:
+                    d = d0 + (d1 - d0) * (t - t0) / (t1 - t0)
+                    break
+            result.append((t, d))
+        return result
+
+    def _send_ctrl_report(self, ctrl_settings, send_secondary=False):
+        report_length = self._device_info["ctrl_report_length"]
+
+        # Update checksum value at the end of the report
+        crc16usb_func = mkCrcFun("crc-16-usb")
+        checksum_part = bytes(ctrl_settings[0x01 : report_length - 3 + 1])
+        checksum_bytes = crc16usb_func(checksum_part)
+        put_unaligned_be16(checksum_bytes, ctrl_settings, report_length - 2)
+
+        # Some devices (Octo, Quadro and Aquaero) can not accept reports in quick succession, so slow down a bit
+        time.sleep(0.2)
+        self.device.send_feature_report(ctrl_settings)
+
+        if send_secondary:
+            # Same as aquasuite and the Linux kernel driver.  It is an output
+            # report: sending it as a feature report fails on Windows.
+            try:
+                self.device.write(_AQC_SECONDARY_CTRL_REPORT)
+            except OSError as err:
+                _LOGGER.warning("failed to send secondary ctrl report: %s", err)
+
+    def _set_speed_profile_directly(self, channel, profile, temperature_sensor):
+        if channel not in self._device_info["fan_ctrl"]:
+            raise ValueError(f"unknown channel: {channel}")
+        points = self._resample_profile(profile)
+
+        report_length = self._device_info["ctrl_report_length"]
+        ctrl_settings = self.device.get_feature_report(_AQC_CTRL_REPORT_ID, report_length)
+        base = self._device_info["fan_ctrl"][channel]
+
+        if temperature_sensor is not None:
+            num_sensors = len(self._device_info["temp_sensors"])
+            if not 1 <= temperature_sensor <= num_sensors:
+                raise ValueError(f"temperature sensor must be between 1 and {num_sensors}")
+            put_unaligned_be16(
+                temperature_sensor - 1, ctrl_settings, base + _AQC_FAN_TEMP_SELECT_OFFSET
+            )
+        else:
+            current = int.from_bytes(
+                bytes(ctrl_settings[base + _AQC_FAN_TEMP_SELECT_OFFSET :][:2]), "big"
+            )
+            if current == _AQC_FAN_TEMP_SELECT_NONE:
+                raise ValueError("no temperature sensor configured, pass --temperature-sensor")
+
+        for i, (temp, duty) in enumerate(points):
+            put_unaligned_be16(
+                int(round(temp * 100)), ctrl_settings, base + _AQC_FAN_CURVE_TEMP_OFFSET + i * 2
+            )
+            put_unaligned_be16(
+                int(round(duty * 100)), ctrl_settings, base + _AQC_FAN_CURVE_DUTY_OFFSET + i * 2
+            )
+
+        ctrl_settings[base + _AQC_FAN_TYPE_OFFSET] = _AQC_FAN_MODE_CURVE
+
+        self._send_ctrl_report(ctrl_settings, send_secondary=True)
 
     def _fan_name_to_hwmon_names(self, channel):
         if "hwmon_ctrl_mapping" in self._device_info:
