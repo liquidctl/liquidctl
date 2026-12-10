@@ -89,7 +89,8 @@ _AQC_FAN_CURVE_TEMP_OFFSET = 0x15
 _AQC_FAN_CURVE_DUTY_OFFSET = 0x35
 _AQC_FAN_CURVE_POINTS = 16
 
-# The official software sends this report after every change to the ctrl report
+# The official software sends this output report (not a feature report) after
+# every change to the ctrl report; captured as SET_REPORT wValue 0x0202
 _AQC_SECONDARY_CTRL_REPORT = [0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x34, 0xC6]
 
 
@@ -488,8 +489,12 @@ class Aquacomputer(UsbHidDriver):
         self.device.send_feature_report(ctrl_settings)
 
         if send_secondary:
-            # Same as aquasuite and the Linux kernel driver
-            self.device.send_feature_report(_AQC_SECONDARY_CTRL_REPORT)
+            # Same as aquasuite and the Linux kernel driver.  It is an output
+            # report: sending it as a feature report fails on Windows.
+            try:
+                self.device.write(_AQC_SECONDARY_CTRL_REPORT)
+            except OSError as err:
+                _LOGGER.warning("failed to send secondary ctrl report: %s", err)
 
     def _set_speed_profile_directly(self, channel, profile, temperature_sensor):
         if channel not in self._device_info["fan_ctrl"]:
