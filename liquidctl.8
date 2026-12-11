@@ -455,6 +455,23 @@ The LCD screen settings can be controlled with the
 where an allowed brightness is an integer in the range \fI0-100\fR,
 and orientations \fI0-3\fR correspond to the orientations up, right, down and left.
 .
+.SS MSI MPG Coreliquid P13
+Cooling channels: none.
+.PP
+The pump and the fans are wired to the motherboard headers, and the pump
+lighting is controlled through the motherboard ARGB header.
+.PP
+LCD screens: \fIlcd\fR.
+.PP
+The screen modes are \fIstatic\fR (path to an image), \fIbrightness\fR (an
+integer in the range \fI5-100\fR), \fIorientation\fR (\fI0\fR, \fI90\fR,
+\fI180\fR or \fI270\fR degrees, applied clockwise), \fIon\fR (claim the panel
+for host content) and \fIoff\fR (hand it back to the cooler's animation).
+.PP
+Disabling host display mode leaves this firmware unresponsive, so \fIoff\fR
+reboots the controller instead.  The device re-enumerates and is unavailable
+for about ten seconds.
+.
 .SS NZXT Kraken X40, X60
 .SS NZXT Kraken X31, X41, X61
 Supports the same modes and options as a Corsair Hydro H80i GT (or similar), but
