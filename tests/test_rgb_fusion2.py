@@ -47,6 +47,19 @@ def mockRgbFusion2_8297Device():
     return dev
 
 
+@pytest.mark.parametrize('usage_page,usage,supported', [
+    (0xff89, 0xcc, True),
+    (0xff89, 0x10, False),
+    (0x59, 0x01, False),
+    (0x59, 0x70, False),
+    (0, 0, True),  # usage data not available
+])
+def test_fusion2_5702_probe_ignores_other_usages(usage_page, usage, supported):
+    handle = MockHidapiDevice(vendor_id=0x048d, product_id=0x5702, address='addr')
+    handle.hidinfo = {'usage_page': usage_page, 'usage': usage}
+    assert len(list(RgbFusion2.probe(handle))) == supported
+
+
 def test_fusion2_5702_device_command_format(mockRgbFusion2_5702Device):
     mockRgbFusion2_5702Device.device.preload_read(_INIT_5702_SAMPLE)
     mockRgbFusion2_5702Device.initialize()
