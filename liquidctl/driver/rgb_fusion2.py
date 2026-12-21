@@ -22,6 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 _USAGE_PAGE = 0xff89
 _RGB_CONTROL_USAGE = 0xcc
 _OTHER_USAGE = 0x10
+_LAMP_ARRAY_USAGE_PAGE = 0x59
 _REPORT_ID = 0xcc
 _REPORT_BYTE_LENGTH = 63
 _INIT_CMD = 0x60
@@ -115,9 +116,14 @@ class RgbFusion2(UsbHidDriver):
         # if usage_page/usage are not available due to hidapi limitations
         # (version, platform or backend), they are unfortunately left
         # uninitialized; because of this, we explicitly exclude the undesired
-        # usage_page/usage pair, and assume in all other cases that we either
+        # usage pages and usages, and assume in all other cases that we either
         # have the desired usage page/usage pair, or that on that system a
         # single handle is returned for that device interface (see: 259)
+
+        # some 5702 controllers also have a standard HID LampArray interface,
+        # which does not support the reports used by this driver (see: 895)
+        if handle.hidinfo['usage_page'] == _LAMP_ARRAY_USAGE_PAGE:
+            return
 
         if (handle.hidinfo['usage_page'] == _USAGE_PAGE and
                 handle.hidinfo['usage'] == _OTHER_USAGE):
